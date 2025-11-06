@@ -13,6 +13,13 @@ Optional
 - Vectorbt (may be useful for buy/sell logic)
 - MLFlow (model versioning)
 
+
+# Adjustable hyperparameters
+Learning rate
+Network size
+Number of stocks
+Objective function
+
 # Folder structure
 - data/
   - llm/
