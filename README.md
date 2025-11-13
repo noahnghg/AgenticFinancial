@@ -1,7 +1,7 @@
 # Functional requirements
 Fetch data from the API
 Clean up API data into a usable format
-Get sentiment score for a given set of stocks and turn it into  a feature vector
+Get sentiment score for a given set of stocks and turn it into a feature vector
 Get LSTM data from a given set of stocks and turn it into a feature vector
 Run the feature vectors through a deep layer and get a balanced portfolio as output
 Score the deep layer's portfolio with sharpe ratio as the objective function
@@ -12,7 +12,6 @@ Pytorch
 Optional
 - Vectorbt (may be useful for buy/sell logic)
 - MLFlow (model versioning)
-
 
 # Adjustable hyperparameters
 Learning rate
