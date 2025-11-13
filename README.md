@@ -46,7 +46,7 @@ Objective function
   - models/
     - llm_model.py
     - lstm_model.py
-    - ensemble.py
+    - ensemble_model.py
   - training/
     - trainer.py
     - evaluator.py
