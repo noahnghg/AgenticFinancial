@@ -1,13 +1,13 @@
 import requests
 import pandas as pd
-from globals import ALPHA_VANTAGE_API_KEY
+from globals import ALPHA_VANTAGE_API_KEY, TICKERS
 
 class LLM:
 
     SENTIMENT_ARTICLES_PER_TICKER = 50
 
-    def __init__(self):
-        pass
+    def feature_vector(self):
+        return [self.get_sentiment(ticker) for ticker in TICKERS]
 
     def get_sentiment(self, ticker: str):
         data = self.get_data(ticker)
