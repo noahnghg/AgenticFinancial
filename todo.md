@@ -6,8 +6,7 @@ Buy/sell logic
 
 
 # Raine
-LLM
-Have LLM accept a current date parameter
+Train models
 
 
 # Karan
