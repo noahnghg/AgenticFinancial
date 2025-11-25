@@ -1,125 +1,152 @@
-import requests
 import os
-from dotenv import load_dotenv
-import pandas as pd
+import time
+import requests
+import psycopg2
+from psycopg2.extras import execute_values
 from datetime import datetime
+import statistics
+from dotenv import load_dotenv
 
-# Load environment variables from .env file
-load_dotenv()
+# --- CONFIGURATION ---
+# Replace with your actual credentials
+DB_HOST = "localhost"
+DB_NAME = "stock_prediction_db"
+DB_USER = "postgres"
+DB_PASS = "password"
+ALPHA_VANTAGE_API_KEY = os.getenv("VANTAGE_API_KEY")
 
-# Get the API key from environment variables
-API_KEY = os.getenv("VANTAGE_API_KEY")
-BASE_URL = "https://www.alphavantage.co/query"
+STOCKS = ['NVDA', 'AAPL', 'META', 'AMZN', 'MSFT']
 
-def fetch_stock_data(symbol="AAPL", function="TIME_SERIES_DAILY", outputsize="compact"):
-    params = {
-        "function": function,
-        "symbol": symbol,
-        "outputsize": outputsize,
-        "apikey": API_KEY,
-    }
-    response = requests.get(BASE_URL, params=params)
-    response.raise_for_status()
-    return response.json()
+def get_db_connection():
+    conn = psycopg2.connect(
+        host=DB_HOST,
+        database=DB_NAME,
+        user=DB_USER,
+        password=DB_PASS
+    )
+    return conn
 
-def fetch_news_data(function='NEWS_SENTIMENT'):
-    params = {
-        "function": function,
-        "apikey": API_KEY
-    }
-    response = requests.get(BASE_URL, params=params)
-    response.raise_for_status() 
-    return response.json()
+def fetch_price_data(ticker):
+    """Fetches Daily OHLCV data."""
+    print(f"Fetching Price Data for {ticker}...")
+    url = f'https://www.alphavantage.co/query?function=TIME_SERIES_DAILY&symbol={ticker}&outputsize=full&apikey={ALPHA_VANTAGE_API_KEY}'
+    response = requests.get(url)
+    data = response.json()
+    
+    if "Time Series (Daily)" not in data:
+        print(f"Error fetching prices for {ticker}: {data.get('Note', 'Unknown Error')}")
+        return []
 
-def export_stock_data_to_csv(symbol="AAPL", function="TIME_SERIES_DAILY", outputsize="compact", filename=None):
+    results = []
+    # Process the dictionary
+    for date_str, values in data["Time Series (Daily)"].items():
+        results.append((
+            ticker,
+            date_str,
+            float(values['1. open']),
+            float(values['2. high']),
+            float(values['3. low']),
+            float(values['4. close']),
+            int(values['5. volume'])
+        ))
+    return results
+
+def fetch_sentiment_data(ticker):
     """
-    Fetch stock data and export to CSV file
-    
-    Args:
-        symbol: Stock symbol (e.g., 'AAPL', 'GOOGL')
-        function: API function to use
-        outputsize: 'compact' (last 100 data points) or 'full' (20+ years)
-        filename: Optional custom filename. If None, auto-generates based on symbol and date
-    
-    Returns:
-        str: Path to the created CSV file
+    Fetches News Sentiment.
+    AlphaVantage returns a list of news articles. We must group them by day
+    and calculate an average sentiment score for that day.
     """
-    # Fetch the data
-    data = fetch_stock_data(symbol, function, outputsize)
-    
-    # Extract time series data
-    time_series_key = [key for key in data.keys() if 'Time Series' in key][0]
-    time_series = data[time_series_key]
-    
-    # Convert to DataFrame
-    df = pd.DataFrame.from_dict(time_series, orient='index')
-    df.index.name = 'date'
-    df.reset_index(inplace=True)
-    
-    # Clean column names (remove numbers like '1. open' -> 'open')
-    df.columns = [col.split('. ')[1] if '. ' in col else col for col in df.columns]
-    
-    # Convert numeric columns to float
-    numeric_cols = [col for col in df.columns if col != 'date']
-    df[numeric_cols] = df[numeric_cols].astype(float)
-    
-    # Generate filename if not provided
-    if filename is None:
-        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        filename = f"{symbol}_stock_data_{timestamp}.csv"
-    
-    # Export to CSV
-    df.to_csv(filename, index=False)
-    print(f"Stock data exported to: {filename}")
-    return filename
+    print(f"Fetching Sentiment Data for {ticker}...")
+    # 'limit=1000' is the max for news. Note: Free tier might limit how far back you can go.
+    url = f'https://www.alphavantage.co/query?function=NEWS_SENTIMENT&tickers={ticker}&limit=1000&apikey={ALPHA_VANTAGE_API_KEY}'
+    response = requests.get(url)
+    data = response.json()
 
-def export_news_data_to_csv(function='NEWS_SENTIMENT', filename=None):
-    """
-    Fetch news sentiment data and export to CSV file
-    
-    Args:
-        function: API function to use
-        filename: Optional custom filename. If None, auto-generates based on date
-    
-    Returns:
-        str: Path to the created CSV file
-    """
-    # Fetch the data
-    data = fetch_news_data(function)
-    
-    # Extract feed (news articles)
-    feed = data.get('feed', [])
-    
-    # Convert to DataFrame
-    df = pd.DataFrame(feed)
-    
-    # Flatten ticker sentiment data if present
-    if 'ticker_sentiment' in df.columns:
-        # Create separate columns for main ticker sentiments
-        df['main_ticker'] = df['ticker_sentiment'].apply(
-            lambda x: x[0]['ticker'] if x and len(x) > 0 else None
-        )
-        df['main_ticker_sentiment_score'] = df['ticker_sentiment'].apply(
-            lambda x: float(x[0]['ticker_sentiment_score']) if x and len(x) > 0 else None
-        )
-        df['main_ticker_relevance_score'] = df['ticker_sentiment'].apply(
-            lambda x: float(x[0]['relevance_score']) if x and len(x) > 0 else None
-        )
-    
-    # Generate filename if not provided
-    if filename is None:
-        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        filename = f"news_sentiment_{timestamp}.csv"
-    
-    # Export to CSV
-    df.to_csv(filename, index=False)
-    print(f"News data exported to: {filename}")
-    return filename
+    if "feed" not in data:
+        print(f"Error fetching sentiment for {ticker}: {data.get('Note', 'Unknown Error')}")
+        return []
 
-# Example usage:
+    # Aggregation Logic
+    daily_scores = {} # Key: Date, Value: List of scores
+
+    for article in data['feed']:
+        # Parse date (Format: 20230412T132500)
+        date_str = article['time_published'][:8]
+        fmt_date = f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:8]}"
+        
+        # Get overall sentiment score for the article
+        score = float(article['overall_sentiment_score'])
+        
+        if fmt_date not in daily_scores:
+            daily_scores[fmt_date] = []
+        daily_scores[fmt_date].append(score)
+
+    # Prepare tuples for DB
+    results = []
+    for date_key, scores in daily_scores.items():
+        avg_score = statistics.mean(scores)
+        
+        # Simple labeling logic based on score
+        label = "Neutral"
+        if avg_score > 0.15: label = "Bullish"
+        elif avg_score < -0.15: label = "Bearish"
+        
+        results.append((
+            ticker,
+            date_key,
+            avg_score,
+            label,
+            len(scores) # news_volume
+        ))
+    
+    return results
+
+def seed_database():
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    try:
+        for ticker in STOCKS:
+            # 1. Price Data
+            prices = fetch_price_data(ticker)
+            if prices:
+                insert_query = """
+                    INSERT INTO daily_prices (ticker, market_date, open_price, high_price, low_price, close_price, volume)
+                    VALUES %s
+                    ON CONFLICT (ticker, market_date) DO NOTHING;
+                """
+                execute_values(cursor, insert_query, prices)
+                print(f"Inserted {len(prices)} price records for {ticker}.")
+            
+            # API Rate Limit Sleep (Free tier is strict!)
+            # 5 calls per minute = 1 call every 12 seconds. 
+            time.sleep(15) 
+
+            # 2. Sentiment Data
+            sentiments = fetch_sentiment_data(ticker)
+            if sentiments:
+                insert_query = """
+                    INSERT INTO daily_sentiment (ticker, market_date, avg_sentiment_score, sentiment_label, news_volume)
+                    VALUES %s
+                    ON CONFLICT (ticker, market_date) DO NOTHING;
+                """
+                execute_values(cursor, insert_query, sentiments)
+                print(f"Inserted {len(sentiments)} sentiment records for {ticker}.")
+
+            conn.commit()
+            print(f"--- Completed {ticker} ---")
+            
+            # Sleep again before next stock
+            time.sleep(15)
+
+    except Exception as e:
+        print(f"An error occurred: {e}")
+        conn.rollback()
+    finally:
+        cursor.close()
+        conn.close()
+        print("Database connection closed.")
+
 if __name__ == "__main__":
-    # Export stock data for Apple
-    export_stock_data_to_csv(symbol="AAPL", outputsize="compact")
-    
-    # Export news sentiment data
-    export_news_data_to_csv()
+    seed_database()
