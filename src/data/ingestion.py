@@ -3,6 +3,7 @@ import time
 import requests
 import psycopg2
 from psycopg2.extras import execute_values
+from globals import ALPHA_VANTAGE_API_KEY, SENTIMENT_RELEVANCE_EXPONENT, TICKERS
 from datetime import datetime
 import statistics
 from dotenv import load_dotenv
@@ -13,9 +14,6 @@ DB_HOST = "localhost"
 DB_NAME = "stock_prediction_db"
 DB_USER = "postgres"
 DB_PASS = "password"
-ALPHA_VANTAGE_API_KEY = os.getenv("VANTAGE_API_KEY")
-
-STOCKS = ['NVDA', 'AAPL', 'META', 'AMZN', 'MSFT']
 
 def get_db_connection():
     conn = psycopg2.connect(
@@ -68,36 +66,42 @@ def fetch_sentiment_data(ticker):
         return []
 
     # Aggregation Logic
-    daily_scores = {} # Key: Date, Value: List of scores
+    daily_sentiments = {} # Key: Date, Value: List of (sentiment, relevance) tuples
 
     for article in data['feed']:
         # Parse date (Format: 20230412T132500)
         date_str = article['time_published'][:8]
         fmt_date = f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:8]}"
+
+        sentiment_info = next(filter(
+            lambda t: t["ticker"] == ticker,
+            article["ticker_sentiment"]
+        ))
+
+        sentiment = float(sentiment_info["ticker_sentiment_score"])
+        relevance = float(sentiment_info["relevance_score"]) ** SENTIMENT_RELEVANCE_EXPONENT
         
-        # Get overall sentiment score for the article
-        score = float(article['overall_sentiment_score'])
-        
-        if fmt_date not in daily_scores:
-            daily_scores[fmt_date] = []
-        daily_scores[fmt_date].append(score)
+        if fmt_date not in daily_sentiments:
+            daily_sentiments[fmt_date] = []
+        daily_sentiments[fmt_date].append((sentiment, relevance))
 
     # Prepare tuples for DB
     results = []
-    for date_key, scores in daily_scores.items():
-        avg_score = statistics.mean(scores)
+    for date_key, sentiments in daily_sentiments.items():
+        total_relevance = sum(sent[1] for sent in sentiments)
+        avg_sentiment = sum(sent[0] * sent[1] for sent in sentiments) / total_relevance
         
         # Simple labeling logic based on score
         label = "Neutral"
-        if avg_score > 0.15: label = "Bullish"
-        elif avg_score < -0.15: label = "Bearish"
+        if avg_sentiment > 0.15: label = "Bullish"
+        elif avg_sentiment < -0.15: label = "Bearish"
         
         results.append((
             ticker,
             date_key,
-            avg_score,
+            avg_sentiment,
             label,
-            len(scores) # news_volume
+            len(sentiments) # news_volume
         ))
     
     return results
@@ -107,7 +111,7 @@ def seed_database():
     cursor = conn.cursor()
 
     try:
-        for ticker in STOCKS:
+        for ticker in TICKERS:
             # 1. Price Data
             prices = fetch_price_data(ticker)
             if prices:
