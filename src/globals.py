@@ -8,4 +8,4 @@ TICKERS = ["NVDA", "AAPL", "META", "AMZN", "MSFT"]
 TICKERS_STR = ",".join(TICKERS)
 
 # parameter tuning
-SENTIMENT_RELEVANCE_EXPONENT = 1.0  # higher exponent means more weight given to highly relevant articles
+SENTIMENT_RELEVANCE_EXPONENT = 2.0 

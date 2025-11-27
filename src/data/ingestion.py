@@ -49,11 +49,41 @@ def fetch_price_data(ticker):
         ))
     return results
 
+def calculate_sentiments(sentiment_weight_pairs):
+    """
+    Calculate bullish, neutral, and bearish scores from a list of (sentiment, weight) pairs.
+    
+    Args:
+        sentiment_weight_pairs: List of (sentiment, weight) tuples
+            - sentiment: float from -1 (bearish) to +1 (bullish)
+            - weight: float > 0 (weighted relevance of the article)
+    
+    Returns:
+        Tuple of (bullish_score, neutral_score, bearish_score)
+        Each score is between 0 and 1 and they sum to 1.0
+    """
+    bullish_mass = 0
+    neutral_mass = 0
+    bearish_mass = 0
+    
+    for sentiment, weight in sentiment_weight_pairs:        
+        bullish_mass += max(0, sentiment) * weight
+        neutral_mass += max(0, -sentiment) * weight
+        bearish_mass += (1 - abs(sentiment)) * weight
+    
+    total = bullish_mass + neutral_mass + bearish_mass
+    
+    return (
+        bullish_mass / total,
+        neutral_mass / total,
+        bearish_mass / total
+    )
+
 def fetch_sentiment_data(ticker):
     """
     Fetches News Sentiment.
     AlphaVantage returns a list of news articles. We must group them by day
-    and calculate an average sentiment score for that day.
+    and calculate three sentiment scores (bullish, neutral, bearish) for that day.
     """
     print(f"Fetching Sentiment Data for {ticker}...")
     # 'limit=1000' is the max for news. Note: Free tier might limit how far back you can go.
@@ -66,7 +96,7 @@ def fetch_sentiment_data(ticker):
         return []
 
     # Aggregation Logic
-    daily_sentiments = {} # Key: Date, Value: List of (sentiment, relevance) tuples
+    daily_sentiments = {}  # Key: Date, Value: List of (sentiment, weight) tuples
 
     for article in data['feed']:
         # Parse date (Format: 20230412T132500)
@@ -79,29 +109,25 @@ def fetch_sentiment_data(ticker):
         ))
 
         sentiment = float(sentiment_info["ticker_sentiment_score"])
-        relevance = float(sentiment_info["relevance_score"]) ** SENTIMENT_RELEVANCE_EXPONENT
+        weight = float(sentiment_info["relevance_score"]) ** SENTIMENT_RELEVANCE_EXPONENT  # Apply exponent to get final weight
         
         if fmt_date not in daily_sentiments:
             daily_sentiments[fmt_date] = []
-        daily_sentiments[fmt_date].append((sentiment, relevance))
+        daily_sentiments[fmt_date].append((sentiment, weight))
 
     # Prepare tuples for DB
     results = []
     for date_key, sentiments in daily_sentiments.items():
-        total_relevance = sum(sent[1] for sent in sentiments)
-        avg_sentiment = sum(sent[0] * sent[1] for sent in sentiments) / total_relevance
-        
-        # Simple labeling logic based on score
-        label = "Neutral"
-        if avg_sentiment > 0.15: label = "Bullish"
-        elif avg_sentiment < -0.15: label = "Bearish"
+        # Calculate three sentiment scores using Method 2
+        bullish_score, neutral_score, bearish_score = calculate_sentiments(sentiments)
         
         results.append((
             ticker,
             date_key,
-            avg_sentiment,
-            label,
-            len(sentiments) # news_volume
+            bullish_score,
+            neutral_score,
+            bearish_score,
+            len(sentiments)  # news_volume
         ))
     
     return results
@@ -131,7 +157,7 @@ def seed_database():
             sentiments = fetch_sentiment_data(ticker)
             if sentiments:
                 insert_query = """
-                    INSERT INTO daily_sentiment (ticker, market_date, avg_sentiment_score, sentiment_label, news_volume)
+                    INSERT INTO daily_sentiment (ticker, market_date, bullish_score, neutral_score, bearish_score, news_volume)
                     VALUES %s
                     ON CONFLICT (ticker, market_date) DO NOTHING;
                 """

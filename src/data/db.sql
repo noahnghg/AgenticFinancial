@@ -25,15 +25,49 @@ CREATE TABLE daily_sentiment (
     id SERIAL PRIMARY KEY,
     ticker VARCHAR(10) REFERENCES stocks(ticker) ON DELETE CASCADE,
     market_date DATE NOT NULL,
-    avg_sentiment_score DECIMAL(5, 4),
-    sentiment_label VARCHAR(20),
-    news_volume INT,
+    bullish_score DECIMAL(6, 5) NOT NULL,
+    neutral_score DECIMAL(6, 5) NOT NULL,
+    bearish_score DECIMAL(6, 5) NOT NULL,
+    news_volume INT NOT NULL,
     
-    CONSTRAINT unique_stock_date_sentiment UNIQUE (ticker, market_date)
+    CONSTRAINT unique_stock_date_sentiment UNIQUE (ticker, market_date),
+    CONSTRAINT sentiment_scores_sum_check CHECK (
+        ABS(bullish_score + neutral_score + bearish_score - 1.0) < 0.001
+    )
+);
+
+CREATE TABLE technical_indicators (
+    id SERIAL PRIMARY KEY,
+    ticker VARCHAR(10) REFERENCES stocks(ticker) ON DELETE CASCADE,
+    market_date DATE NOT NULL,
+    sma_20 DECIMAL(12, 4),
+    sma_50 DECIMAL(12, 4),
+    rsi_14 DECIMAL(6, 3),
+    macd DECIMAL(12, 6),
+    bb_high DECIMAL(12, 4),
+    bb_low DECIMAL(12, 4),
+    volume_ma BIGINT,
+    
+    CONSTRAINT unique_stock_date_indicators UNIQUE (ticker, market_date)
+);
+
+CREATE TABLE predictions (
+    id SERIAL PRIMARY KEY,
+    ticker VARCHAR(10) REFERENCES stocks(ticker) ON DELETE CASCADE,
+    market_date DATE NOT NULL,
+    model_type VARCHAR(50) NOT NULL,
+    predicted_return DECIMAL(10, 6),
+    actual_return DECIMAL(10, 6),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    
+    CONSTRAINT unique_prediction UNIQUE (ticker, market_date, model_type)
 );
 
 CREATE INDEX idx_prices_ticker_date ON daily_prices(ticker, market_date);
 CREATE INDEX idx_sentiment_ticker_date ON daily_sentiment(ticker, market_date);
+CREATE INDEX idx_indicators_ticker_date ON technical_indicators(ticker, market_date);
+CREATE INDEX idx_predictions_ticker_date ON predictions(ticker, market_date);
+CREATE INDEX idx_predictions_model_type ON predictions(model_type);
 
 INSERT INTO stocks (ticker, company_name, sector, volatility_profile) VALUES
 ('NVDA', 'NVIDIA Corp', 'AI/Technology', 'High'),
