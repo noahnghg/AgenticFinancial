@@ -8,6 +8,7 @@ Input: 60 days of historical data with 11 features per day
 Output: Predicted return for day 61
 
 CPSC 571
+Author: karanjot bassi
 """
 
 import torch
