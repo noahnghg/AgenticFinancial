@@ -68,8 +68,8 @@ def calculate_sentiments(sentiment_weight_pairs):
     
     for sentiment, weight in sentiment_weight_pairs:        
         bullish_mass += max(0, sentiment) * weight
-        neutral_mass += max(0, -sentiment) * weight
-        bearish_mass += (1 - abs(sentiment)) * weight
+        neutral_mass += (1 - abs(sentiment)) * weight
+        bearish_mass += max(0, -sentiment) * weight
     
     total = bullish_mass + neutral_mass + bearish_mass
     
